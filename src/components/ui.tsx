@@ -266,11 +266,13 @@ export function Empty({ icon, title, desc }: { icon: ReactNode; title: string; d
 }
 
 /* ─── Stagger list helper ───────────────────── */
-export const staggerParent = {
+import type { Variants } from 'framer-motion';
+
+export const staggerParent: Variants = {
   hidden: {},
   show: { transition: { staggerChildren: 0.04 } },
 };
-export const staggerChild = {
+export const staggerChild: Variants = {
   hidden: { opacity: 0, y: 6 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.32, ease: [0.16, 1, 0.3, 1] } },
+  show: { opacity: 1, y: 0, transition: { duration: 0.32, ease: [0.16, 1, 0.3, 1] as any } },
 };

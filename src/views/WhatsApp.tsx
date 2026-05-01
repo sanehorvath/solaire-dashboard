@@ -206,7 +206,7 @@ function MessagesPane({
     return convs.filter((c) => c.name.toLowerCase().includes(q) || c.lastPreview.toLowerCase().includes(q));
   }, [convs, search]);
 
-  const activeConv = activeId ? convs.find((c) => c.id === activeId) : null;
+  const activeConv = (activeId ? convs.find((c) => c.id === activeId) : null) ?? null;
   const thread = useMemo(
     () => msgs.filter((m) => m.convId === activeId).slice().sort((a, b) => a.sentAt.localeCompare(b.sentAt)),
     [msgs, activeId]

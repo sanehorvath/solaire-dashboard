@@ -2,8 +2,13 @@
    Doc: https://postgrest.org/en/stable/api.html
 */
 
-export const SUPABASE_URL  = 'https://ympdqinyeeaxibkeplbm.supabase.co';
+/* Reads from Vite env vars in production, falls back to hardcoded for local dev */
+export const SUPABASE_URL =
+  import.meta.env.VITE_SUPABASE_URL ||
+  'https://ympdqinyeeaxibkeplbm.supabase.co';
+
 export const SUPABASE_ANON =
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InltcGRxaW55ZWVheGlia2VwbGJtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY0MDY1MTYsImV4cCI6MjA5MTk4MjUxNn0.3cKunwC3oINwOqGDOcIHuXH_RAtvRFxQhugjhPUBp0c';
 
 const baseHeaders = {
