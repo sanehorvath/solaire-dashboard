@@ -14,6 +14,7 @@ import {
   unreadByAccount, totalUnread,
   type MailAccount, type Mail,
 } from '../lib/mail';
+import { fetchMailAccounts, updateMailAccount } from '../lib/db';
 
 type Tab = 'inbox' | 'settings';
 
@@ -28,10 +29,24 @@ function fmtTime(iso: string) {
 
 export default function MailView() {
   const [tab, setTab] = useState<Tab>('inbox');
-  const [accounts, setAccounts] = useState<MailAccount[]>(() => loadAccounts());
+  const [accounts, setAccounts] = useState<MailAccount[]>([]);
   const [mails, setMails] = useState<Mail[]>(() => loadMails());
 
-  useEffect(() => { saveAccounts(accounts); }, [accounts]);
+  // Fetch accounts from Supabase on mount; fallback to localStorage if empty
+  useEffect(() => {
+    let alive = true;
+    fetchMailAccounts()
+      .then((rows) => {
+        if (!alive) return;
+        if (rows.length > 0) setAccounts(rows);
+        else setAccounts(loadAccounts());
+      })
+      .catch(() => { if (alive) setAccounts(loadAccounts()); });
+    return () => { alive = false; };
+  }, []);
+
+  // Persist accounts both to Supabase (via updateMailAccount on edit) and to localStorage as backup
+  useEffect(() => { if (accounts.length > 0) saveAccounts(accounts); }, [accounts]);
   useEffect(() => { saveMails(mails); }, [mails]);
 
   const connectedAccounts = accounts.filter((a) => a.connected);
@@ -515,9 +530,17 @@ function SettingsPane({
 }) {
   const [editing, setEditing] = useState<MailAccount | null>(null);
 
-  const update = (a: MailAccount) => {
+  const update = async (a: MailAccount, password?: string) => {
+    // Optimistic update
     onChange(accounts.map((x) => (x.id === a.id ? a : x)));
     setEditing(null);
+    // Persist to Supabase
+    try {
+      await updateMailAccount(a, password);
+    } catch (e) {
+      console.error('[mail account update]', e);
+      alert('Erreur lors de la sauvegarde du compte mail.');
+    }
   };
 
   return (
@@ -587,7 +610,7 @@ function AccountForm({
   open: boolean;
   initial: MailAccount | null;
   onClose: () => void;
-  onSave: (a: MailAccount) => void;
+  onSave: (a: MailAccount, password?: string) => void;
 }) {
   const [a, setA] = useState<MailAccount | null>(initial);
   const [pw, setPw] = useState('');
@@ -618,7 +641,7 @@ function AccountForm({
           <button
             className="btn btn-primary"
             disabled={!valid}
-            onClick={() => onSave({ ...a, connected: true, connectedAt: new Date().toISOString() })}
+            onClick={() => onSave({ ...a, connected: true, connectedAt: new Date().toISOString() }, pw || undefined)}
           >
             <Check /> <span>Tester & enregistrer</span>
           </button>

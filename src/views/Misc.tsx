@@ -7,12 +7,12 @@ import {
   RefreshCw, Calendar as CalIcon, Edit, Plus, Trash, WhatsApp as WhatsAppIcon,
 } from '../icons';
 import { fmtDate, fmtMoney, classNames } from '../lib/format';
+import { CLIENT_CATEGORIES, SUPPLIER_CATEGORIES } from '../lib/data';
 import {
-  TASKS, APPOINTMENTS, OBJECTIVES,
-  CLIENT_CATEGORIES, SUPPLIER_CATEGORIES,
-} from '../lib/data';
-import { fetchContacts, upsertContact, deleteContact } from '../lib/db';
-import type { Contact, Task, TaskStatut, Appointment } from '../lib/types';
+  fetchContacts, upsertContact, deleteContact,
+  fetchTasks, fetchAppointments, fetchObjectives,
+} from '../lib/db';
+import type { Contact, Task, TaskStatut, Appointment, Objective } from '../lib/types';
 import { loadConvs, findConvByPhone } from '../lib/whatsapp';
 
 const tagForTask = (s: TaskStatut) =>
@@ -20,18 +20,28 @@ const tagForTask = (s: TaskStatut) =>
 
 /* ─── Tasks ─────────────────────────────────── */
 export function Tasks({ assignee }: { assignee?: string }) {
+  const [allTasks, setAllTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | TaskStatut>('all');
   const [mode, setMode] = useState<ViewMode>('list');
   const [selected, setSelected] = useState<Task | null>(null);
 
+  useEffect(() => {
+    let alive = true;
+    fetchTasks()
+      .then((rows) => { if (alive) { setAllTasks(rows); setLoading(false); } })
+      .catch((e) => { console.error(e); if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
   const list = useMemo(
     () =>
-      TASKS
+      allTasks
         .filter((t) => (assignee ? t.assignee === assignee : true))
         .filter((t) => (filter === 'all' ? true : t.statut === filter))
         .filter((t) => (!search.trim() ? true : t.titre.toLowerCase().includes(search.toLowerCase()))),
-    [assignee, filter, search]
+    [allTasks, assignee, filter, search]
   );
 
   const STATUTS: TaskStatut[] = ['à faire', 'en cours', 'complété'];
@@ -66,7 +76,9 @@ export function Tasks({ assignee }: { assignee?: string }) {
 
       {mode === 'list' ? (
         <div className="card">
-          {list.length === 0 ? (
+          {loading ? (
+            <div className="empty"><div className="empty-desc">Chargement…</div></div>
+          ) : list.length === 0 ? (
             <Empty icon={<Inbox />} title="Aucune tâche" desc="Créez votre première tâche pour la voir apparaître ici." />
           ) : list.map((t, idx) => (
             <motion.div
@@ -174,11 +186,22 @@ export function Tasks({ assignee }: { assignee?: string }) {
 
 /* ─── Calendar ──────────────────────────────── */
 export function CalendarView({ assignee }: { assignee?: string }) {
-  const list = (assignee ? APPOINTMENTS.filter((a) => a.assignee === assignee) : APPOINTMENTS)
-    .slice()
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const [all, setAll] = useState<Appointment[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Appointment | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetchAppointments()
+      .then((rows) => { if (alive) { setAll(rows); setLoading(false); } })
+      .catch((e) => { console.error(e); if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  const list = (assignee ? all.filter((a) => a.assignee === assignee) : all)
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date));
 
   return (
     <PageMotion>
@@ -193,8 +216,10 @@ export function CalendarView({ assignee }: { assignee?: string }) {
       </div>
 
       <div className="card">
-        {list.length === 0 ? (
-          <Empty icon={<Inbox />} title="Aucun RDV" />
+        {loading ? (
+          <div className="empty"><div className="empty-desc">Chargement…</div></div>
+        ) : list.length === 0 ? (
+          <Empty icon={<Inbox />} title="Aucun RDV à venir" desc="Crée un RDV pour le voir apparaître." />
         ) : list.map((a, idx) => {
           const d = new Date(a.date);
           const day = d.getDate().toString().padStart(2, '0');
@@ -667,18 +692,33 @@ export const Suppliers = () => <ContactsList title="Fournisseurs" subtitle="part
 
 /* ─── Objectives ─────────────────────────────── */
 export function Objectives() {
+  const [list, setList] = useState<Objective[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    fetchObjectives()
+      .then((rows) => { if (alive) { setList(rows); setLoading(false); } })
+      .catch(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
   return (
     <PageMotion>
       <div className="page-header">
         <div>
           <div className="page-title">Objectifs</div>
-          <div className="page-sub">Pilotage des trois tranches stratégiques</div>
+          <div className="page-sub">Pilotage des tranches stratégiques</div>
         </div>
       </div>
 
       <div className="card">
         <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-          {OBJECTIVES.map((o, idx) => (
+          {loading ? (
+            <div className="empty-desc">Chargement…</div>
+          ) : list.length === 0 ? (
+            <Empty icon={<Inbox />} title="Aucun objectif" desc="Ajoute tes objectifs pour les piloter ici." />
+          ) : list.map((o, idx) => (
             <motion.div
               key={o.id}
               initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}

@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { useState, type FormEvent } from 'react';
 import { login } from '../lib/auth';
 import { navigate } from '../lib/router';
-import { Logo, ThemeToggle } from '../components/ui';
+import { LogoLockup, ThemeToggle } from '../components/ui';
 import { AtSign, Lock, ArrowRight } from '../icons';
 
 export default function Login() {
@@ -38,8 +38,10 @@ export default function Login() {
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
       >
-        <div className="login-head">
-          <Logo sub="Dashboard opérationnel" />
+        <div className="login-head" style={{ textAlign: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
+            <LogoLockup size="lg" />
+          </div>
           <div className="login-title">Bon retour.</div>
           <div className="login-sub">Connectez-vous à votre espace.</div>
         </div>

@@ -5,31 +5,68 @@ import { Sun, Moon, X, Upload, FileText, Trash } from '../icons';
 import { fmtFileSize, classNames } from '../lib/format';
 
 /* ─── Logo ─────────────────────────────────────── */
+/* Half-sun rising with radiating rays — matches the SOLAIRE brand identity */
 export function SunMark({ size = 32 }: { size?: number }) {
-  // Sun with radiating rays — minimal line illustration matching brand identity
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 64 64"
+      viewBox="0 0 100 100"
       width={size}
       height={size}
-      style={{ flexShrink: 0 }}
+      style={{ flexShrink: 0, color: 'currentColor' }}
       aria-hidden="true"
     >
-      {/* Rays */}
-      <g stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none" opacity="1">
-        <line x1="32" y1="4"  x2="32" y2="14" />
-        <line x1="32" y1="50" x2="32" y2="60" />
-        <line x1="4"  y1="32" x2="14" y2="32" />
-        <line x1="50" y1="32" x2="60" y2="32" />
-        <line x1="12.2" y1="12.2" x2="19.3" y2="19.3" />
-        <line x1="44.7" y1="44.7" x2="51.8" y2="51.8" />
-        <line x1="12.2" y1="51.8" x2="19.3" y2="44.7" />
-        <line x1="44.7" y1="19.3" x2="51.8" y2="12.2" />
+      <g stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" fill="none">
+        {/* Horizon line */}
+        <line x1="6" y1="62" x2="94" y2="62" />
+        {/* Half sun (top half) */}
+        <path d="M 28,62 A 22,22 0 0,1 72,62" />
+        {/* Rays radiating from the sun in fan pattern */}
+        <line x1="50" y1="14" x2="50" y2="30" />        {/* straight up */}
+        <line x1="38" y1="16" x2="42" y2="32" />
+        <line x1="62" y1="16" x2="58" y2="32" />
+        <line x1="26" y1="22" x2="34" y2="36" />
+        <line x1="74" y1="22" x2="66" y2="36" />
+        <line x1="16" y1="32" x2="28" y2="42" />
+        <line x1="84" y1="32" x2="72" y2="42" />
+        <line x1="10" y1="44" x2="22" y2="50" />
+        <line x1="90" y1="44" x2="78" y2="50" />
       </g>
-      {/* Sun body */}
-      <circle cx="32" cy="32" r="11" fill="currentColor" />
     </svg>
+  );
+}
+
+/** Full brand lockup — SOLAIRE wordmark + sun + FRENCH SUN CARE */
+export function LogoLockup({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
+  const fontSize = size === 'lg' ? 38 : size === 'sm' ? 18 : 24;
+  const sunSize  = size === 'lg' ? 52 : size === 'sm' ? 24 : 34;
+  const subSize  = size === 'lg' ? 13 : size === 'sm' ? 9 : 11;
+  return (
+    <div className="logo-lockup" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: size === 'lg' ? 14 : 8 }}>
+        <span
+          style={{
+            fontFamily: 'var(--font-display)',
+            fontSize,
+            letterSpacing: '0.18em',
+            color: 'var(--text-1)',
+            lineHeight: 1,
+          }}
+        >SOLAIRE</span>
+        <span style={{ color: 'var(--text-1)', display: 'inline-flex' }}>
+          <SunMark size={sunSize} />
+        </span>
+      </div>
+      <span
+        style={{
+          fontSize: subSize,
+          letterSpacing: '0.32em',
+          color: 'var(--text-2)',
+          textTransform: 'uppercase',
+          marginTop: 2,
+        }}
+      >French Sun Care</span>
+    </div>
   );
 }
 

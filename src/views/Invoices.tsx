@@ -4,13 +4,16 @@ import { Modal, Tag, DropZone, PageMotion, type DroppedFile } from '../component
 import { ViewToggle, type ViewMode } from '../components/ViewToggle';
 import { Plus, Search as SearchIcon, FileText, Receipt, X, Trash } from '../icons';
 import { fmtMoney, fmtDate, fmtFileSize, classNames } from '../lib/format';
-import { loadInvoices, saveInvoices, BUDGET_POSTES, SUPPLIERS } from '../lib/data';
-import type { Invoice, InvoiceStatut } from '../lib/types';
+import { BUDGET_POSTES } from '../lib/data';
+import { fetchInvoices, upsertInvoice, archiveInvoice, fetchContacts } from '../lib/db';
+import type { Invoice, InvoiceStatut, Contact } from '../lib/types';
 
 const STATUTS: InvoiceStatut[] = ['en cours', 'en retard', 'payée'];
 
 export default function InvoicesView() {
-  const [invoices, setInvoices] = useState<Invoice[]>(() => loadInvoices());
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [suppliers, setSuppliers] = useState<Contact[]>([]);
+  const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<InvoiceStatut | 'all'>('all');
@@ -23,7 +26,13 @@ export default function InvoicesView() {
     ref: '', sid: '', pid: '', montant: '', date: '', echeance: '', description: '', statut: 'en cours' as InvoiceStatut,
   });
 
-  useEffect(() => { saveInvoices(invoices); }, [invoices]);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([fetchInvoices(), fetchContacts('supplier')])
+      .then(([inv, sup]) => { if (alive) { setInvoices(inv); setSuppliers(sup); setLoading(false); } })
+      .catch((e) => { console.error(e); if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
 
   const filtered = useMemo(() => {
     return invoices.filter((i) => !i.archived).filter((i) => {
@@ -46,24 +55,24 @@ export default function InvoicesView() {
     return { cours, retard, paye };
   }, [invoices]);
 
-  const supplier = (sid: string) => SUPPLIERS.find((s) => s.id === sid)?.societe || sid;
-  const poste = (pid: string) => BUDGET_POSTES.find((b) => b.id === pid)?.label || pid;
+  const supplierName = (sid: string) => suppliers.find((s) => s.id === sid)?.societe || sid;
+  const posteName = (pid: string) => BUDGET_POSTES.find((b) => b.id === pid)?.label || pid;
 
   const reset = () => {
     setForm({ ref: '', sid: '', pid: '', montant: '', date: '', echeance: '', description: '', statut: 'en cours' });
     setFiles([]);
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!form.ref || !form.sid || !form.pid || !form.montant) return;
     const f = files[0];
     const inv: Invoice = {
-      id: 'inv' + Date.now(),
+      id: '',
       ref: form.ref,
       sid: form.sid,
-      fournisseur: supplier(form.sid),
+      fournisseur: supplierName(form.sid),
       pid: form.pid,
-      poste: poste(form.pid),
+      poste: posteName(form.pid),
       montant: parseFloat(form.montant),
       date: form.date || new Date().toISOString().slice(0, 10),
       echeance: form.echeance || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -73,17 +82,27 @@ export default function InvoicesView() {
       fileName: f?.name,
       fileSize: f?.size,
     };
-    setInvoices([inv, ...invoices]);
-    setOpen(false);
-    reset();
+    try {
+      const saved = await upsertInvoice(inv);
+      setInvoices([saved, ...invoices]);
+      setOpen(false);
+      reset();
+    } catch (e) {
+      console.error(e);
+      alert('Erreur lors de la création de la facture.');
+    }
   };
 
-  const updateStatut = (id: string, statut: InvoiceStatut) => {
-    setInvoices(invoices.map((i) => (i.id === id ? { ...i, statut } : i)));
+  const updateStatut = async (id: string, statut: InvoiceStatut) => {
+    const inv = invoices.find((i) => i.id === id);
+    if (!inv) return;
+    setInvoices((prev) => prev.map((i) => (i.id === id ? { ...i, statut } : i)));
+    try { await upsertInvoice({ ...inv, statut }); } catch (e) { console.error(e); }
   };
 
-  const archive = (id: string) => {
-    setInvoices(invoices.map((i) => (i.id === id ? { ...i, archived: true } : i)));
+  const archive = async (id: string) => {
+    setInvoices((prev) => prev.filter((i) => i.id !== id));
+    try { await archiveInvoice(id); } catch (e) { console.error(e); }
   };
 
   return (
@@ -126,7 +145,9 @@ export default function InvoicesView() {
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {loading ? (
+        <div className="card"><div className="empty"><div className="empty-desc">Chargement…</div></div></div>
+      ) : filtered.length === 0 ? (
         <div className="card">
           <div className="empty" style={{ padding: '64px 24px' }}>
             <div className="empty-icon"><Receipt /></div>
@@ -360,7 +381,7 @@ export default function InvoicesView() {
               <label className="field-label">Fournisseur <span className="req">*</span></label>
               <select className="select" value={form.sid} onChange={(e) => setForm({ ...form, sid: e.target.value })}>
                 <option value="">— Sélectionner —</option>
-                {SUPPLIERS.map((s) => <option key={s.id} value={s.id}>{s.societe}</option>)}
+                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.societe}</option>)}
               </select>
             </div>
             <div className="field">
