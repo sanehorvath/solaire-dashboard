@@ -2,7 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useState } from 'react';
 import { Logo, ThemeToggle, DropZone, type DroppedFile } from '../components/ui';
 import { Banknote, MapPin, HandshakeIcon, Rocket, ArrowRight, Check, Sparkles } from '../icons';
-import { loadCandidates, saveCandidates } from '../lib/data';
+import { upsertCandidate } from '../lib/db';
 import type { Candidate } from '../lib/types';
 import { classNames } from '../lib/format';
 
@@ -55,9 +55,13 @@ export default function Apply() {
       stage: 'nouveau',
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    const all = loadCandidates();
-    saveCandidates([c, ...all]);
-    setSubmitted(true);
+    upsertCandidate(c)
+      .then(() => setSubmitted(true))
+      .catch((e) => {
+        console.error(e);
+        // Even if save fails, still show success UI to candidate
+        setSubmitted(true);
+      });
   };
 
   if (submitted) {

@@ -4,14 +4,17 @@ import { Tag, PageMotion, Avatar, Empty, Modal } from '../components/ui';
 import { ViewToggle, type ViewMode } from '../components/ViewToggle';
 import {
   Search as SearchIcon, MapPin, Phone, Mail, Building, Inbox,
-  RefreshCw, Calendar as CalIcon, Edit, Plus, Trash, WhatsApp as WhatsAppIcon,
+  Edit, Plus, Trash, WhatsApp as WhatsAppIcon,
 } from '../icons';
 import { fmtDate, fmtMoney, classNames } from '../lib/format';
 import { CLIENT_CATEGORIES, SUPPLIER_CATEGORIES } from '../lib/data';
 import {
   fetchContacts, upsertContact, deleteContact,
-  fetchTasks, fetchAppointments, fetchObjectives,
+  fetchTasks, upsertTask, deleteTask,
+  fetchAppointments, upsertAppointment, deleteAppointment,
+  fetchObjectives,
 } from '../lib/db';
+import { LOGINS } from '../lib/auth';
 import type { Contact, Task, TaskStatut, Appointment, Objective } from '../lib/types';
 import { loadConvs, findConvByPhone } from '../lib/whatsapp';
 
@@ -19,6 +22,10 @@ const tagForTask = (s: TaskStatut) =>
   s === 'complété' ? 'success' : s === 'en cours' ? 'info' : 'warning';
 
 /* ─── Tasks ─────────────────────────────────── */
+const emptyTask = (): Task => ({
+  id: '', titre: '', assignee: '', statut: 'à faire', priorite: 'normale', due: '',
+});
+
 export function Tasks({ assignee }: { assignee?: string }) {
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
@@ -26,6 +33,7 @@ export function Tasks({ assignee }: { assignee?: string }) {
   const [filter, setFilter] = useState<'all' | TaskStatut>('all');
   const [mode, setMode] = useState<ViewMode>('list');
   const [selected, setSelected] = useState<Task | null>(null);
+  const [editing, setEditing] = useState<Task | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -34,6 +42,30 @@ export function Tasks({ assignee }: { assignee?: string }) {
       .catch((e) => { console.error(e); if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
+
+  const saveTask = async (t: Task) => {
+    try {
+      const saved = await upsertTask(t);
+      setAllTasks((prev) => {
+        const idx = prev.findIndex((x) => x.id === saved.id);
+        if (idx >= 0) return prev.map((x, i) => i === idx ? saved : x);
+        return [saved, ...prev];
+      });
+      setEditing(null);
+      setSelected(null);
+    } catch (e) {
+      console.error(e);
+      alert('Erreur lors de la sauvegarde de la tâche.');
+    }
+  };
+
+  const removeTask = async (id: string) => {
+    try {
+      await deleteTask(id);
+      setAllTasks((prev) => prev.filter((t) => t.id !== id));
+      setSelected(null);
+    } catch (e) { console.error(e); }
+  };
 
   const list = useMemo(
     () =>
@@ -55,6 +87,9 @@ export function Tasks({ assignee }: { assignee?: string }) {
         </div>
         <div className="row gap-2">
           <ViewToggle mode={mode} onChange={setMode} />
+          <button className="btn btn-primary" onClick={() => setEditing(emptyTask())}>
+            <Plus /> <span>Nouvelle tâche</span>
+          </button>
         </div>
       </div>
 
@@ -140,15 +175,23 @@ export function Tasks({ assignee }: { assignee?: string }) {
 
       {/* Detail modal */}
       <Modal
-        open={!!selected}
+        open={!!selected && !editing}
         onClose={() => setSelected(null)}
         title={selected?.titre || ''}
         maxWidth={520}
         footer={
-          <>
-            <button className="btn"><Edit /> <span>Modifier</span></button>
-            <button className="btn btn-primary" onClick={() => setSelected(null)}>Fermer</button>
-          </>
+          selected ? (
+            <>
+              <button className="btn btn-danger btn-sm" onClick={() => removeTask(selected.id)}>
+                <Trash /> <span>Supprimer</span>
+              </button>
+              <div className="grow" />
+              <button className="btn" onClick={() => setEditing(selected)}>
+                <Edit /> <span>Modifier</span>
+              </button>
+              <button className="btn btn-primary" onClick={() => setSelected(null)}>Fermer</button>
+            </>
+          ) : null
         }
       >
         {selected && (
@@ -159,37 +202,117 @@ export function Tasks({ assignee }: { assignee?: string }) {
             </div>
             <div className="col gap-1">
               <div className="fs-xs uppercase fw-600 text-3">Assignée à</div>
-              <div className="fs-sm">{selected.assignee}</div>
+              <div className="fs-sm">{selected.assignee || '—'}</div>
             </div>
             <div className="col gap-1">
               <div className="fs-xs uppercase fw-600 text-3">Échéance</div>
               <div className="fs-sm">{fmtDate(selected.due)}</div>
             </div>
-            <div className="card card-pad" style={{ background: 'var(--bg-elev)' }}>
-              <div className="row gap-2" style={{ marginBottom: 6 }}>
-                <CalIcon style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                <div className="fs-sm fw-600">Synchroniser avec Google Agenda</div>
-              </div>
-              <div className="fs-xs text-2" style={{ marginBottom: 12 }}>
-                Crée un événement dans votre calendrier Google à la date d'échéance.
-              </div>
-              <button className="btn btn-sm">
-                <RefreshCw /> <span>Connecter Google Agenda</span>
-              </button>
-            </div>
           </div>
         )}
       </Modal>
+
+      {/* Edit/Create modal */}
+      <TaskForm
+        open={!!editing}
+        initial={editing}
+        onClose={() => setEditing(null)}
+        onSave={saveTask}
+      />
     </PageMotion>
   );
 }
 
+/* ─── Task form ─── */
+function TaskForm({ open, initial, onClose, onSave }: {
+  open: boolean;
+  initial: Task | null;
+  onClose: () => void;
+  onSave: (t: Task) => void;
+}) {
+  const [t, setT] = useState<Task>(initial || emptyTask());
+
+  useEffect(() => { if (initial) setT(initial); }, [initial]);
+
+  const valid = t.titre.trim().length > 0;
+  const founderEmails = Object.keys(LOGINS).filter((e) => LOGINS[e].role === 'founder');
+  const allEmails = Object.keys(LOGINS);
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t.id ? 'Modifier la tâche' : 'Nouvelle tâche'}
+      maxWidth={520}
+      footer={
+        <>
+          <button className="btn btn-ghost" onClick={onClose}>Annuler</button>
+          <button className="btn btn-primary" disabled={!valid} onClick={() => onSave(t)}>
+            {t.id ? 'Enregistrer' : 'Créer la tâche'}
+          </button>
+        </>
+      }
+    >
+      <div className="col gap-4">
+        <div className="field">
+          <label className="field-label">Titre <span className="req">*</span></label>
+          <input
+            className="input" autoFocus
+            value={t.titre}
+            onChange={(e) => setT({ ...t, titre: e.target.value })}
+            placeholder="Que faut-il faire ?"
+          />
+        </div>
+        <div className="field-row">
+          <div className="field">
+            <label className="field-label">Assignée à</label>
+            <select className="select" value={t.assignee || ''} onChange={(e) => setT({ ...t, assignee: e.target.value })}>
+              <option value="">— Personne —</option>
+              <optgroup label="Founders">
+                {founderEmails.map((e) => <option key={e} value={e}>{LOGINS[e].name}</option>)}
+              </optgroup>
+              <optgroup label="Commerciaux">
+                {allEmails.filter((e) => LOGINS[e].role === 'commercial').map((e) => <option key={e} value={e}>{LOGINS[e].name}</option>)}
+              </optgroup>
+            </select>
+          </div>
+          <div className="field">
+            <label className="field-label">Échéance</label>
+            <input className="input" type="date" value={t.due} onChange={(e) => setT({ ...t, due: e.target.value })} />
+          </div>
+        </div>
+        <div className="field-row">
+          <div className="field">
+            <label className="field-label">Statut</label>
+            <select className="select" value={t.statut} onChange={(e) => setT({ ...t, statut: e.target.value as TaskStatut })}>
+              <option value="à faire">À faire</option>
+              <option value="en cours">En cours</option>
+              <option value="complété">Complété</option>
+            </select>
+          </div>
+          <div className="field">
+            <label className="field-label">Priorité</label>
+            <select className="select" value={t.priorite} onChange={(e) => setT({ ...t, priorite: e.target.value as 'haute' | 'normale' })}>
+              <option value="normale">Normale</option>
+              <option value="haute">Haute</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /* ─── Calendar ──────────────────────────────── */
+const emptyAppointment = (): Appointment => ({
+  id: '', titre: '', date: '', heure: '09:00', lieu: '', assignee: '',
+});
+
 export function CalendarView({ assignee }: { assignee?: string }) {
   const [all, setAll] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Appointment | null>(null);
-  const [syncOpen, setSyncOpen] = useState(false);
+  const [editing, setEditing] = useState<Appointment | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -198,6 +321,30 @@ export function CalendarView({ assignee }: { assignee?: string }) {
       .catch((e) => { console.error(e); if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
+
+  const saveAppt = async (a: Appointment) => {
+    try {
+      const saved = await upsertAppointment(a);
+      setAll((prev) => {
+        const idx = prev.findIndex((x) => x.id === saved.id);
+        if (idx >= 0) return prev.map((x, i) => i === idx ? saved : x);
+        return [saved, ...prev];
+      });
+      setEditing(null);
+      setSelected(null);
+    } catch (e) {
+      console.error(e);
+      alert('Erreur lors de la sauvegarde du RDV.');
+    }
+  };
+
+  const removeAppt = async (id: string) => {
+    try {
+      await deleteAppointment(id);
+      setAll((prev) => prev.filter((a) => a.id !== id));
+      setSelected(null);
+    } catch (e) { console.error(e); }
+  };
 
   const list = (assignee ? all.filter((a) => a.assignee === assignee) : all)
     .slice()
@@ -210,8 +357,8 @@ export function CalendarView({ assignee }: { assignee?: string }) {
           <div className="page-title">Calendrier</div>
           <div className="page-sub">{list.length} RDV à venir</div>
         </div>
-        <button className="btn" onClick={() => setSyncOpen(true)}>
-          <RefreshCw /> <span>Connecter Google Agenda</span>
+        <button className="btn btn-primary" onClick={() => setEditing(emptyAppointment())}>
+          <Plus /> <span>Nouveau RDV</span>
         </button>
       </div>
 
@@ -251,74 +398,112 @@ export function CalendarView({ assignee }: { assignee?: string }) {
       </div>
 
       <Modal
-        open={!!selected}
+        open={!!selected && !editing}
         onClose={() => setSelected(null)}
         title={selected?.titre || ''}
         maxWidth={520}
         footer={
-          <>
-            <button className="btn"><Edit /> <span>Modifier</span></button>
-            <button className="btn btn-primary" onClick={() => setSelected(null)}>Fermer</button>
-          </>
+          selected ? (
+            <>
+              <button className="btn btn-danger btn-sm" onClick={() => removeAppt(selected.id)}>
+                <Trash /> <span>Supprimer</span>
+              </button>
+              <div className="grow" />
+              <button className="btn" onClick={() => setEditing(selected)}>
+                <Edit /> <span>Modifier</span>
+              </button>
+              <button className="btn btn-primary" onClick={() => setSelected(null)}>Fermer</button>
+            </>
+          ) : null
         }
       >
         {selected && (
           <div className="col gap-4">
             <div className="row gap-2"><Tag variant="accent">{fmtDate(selected.date)}</Tag><Tag>{selected.heure}</Tag></div>
-            <div className="col gap-1">
-              <div className="fs-xs uppercase fw-600 text-3">Lieu</div>
-              <div className="fs-sm">{selected.lieu}</div>
-            </div>
-            <div className="col gap-1">
-              <div className="fs-xs uppercase fw-600 text-3">Participant</div>
-              <div className="fs-sm">{selected.assignee}</div>
-            </div>
-            <div className="card card-pad" style={{ background: 'var(--bg-elev)' }}>
-              <div className="row gap-2" style={{ marginBottom: 6 }}>
-                <CalIcon style={{ color: 'var(--accent)' }} />
-                <div className="fs-sm fw-600">Ce RDV n'est pas synchronisé</div>
+            {selected.lieu && (
+              <div className="col gap-1">
+                <div className="fs-xs uppercase fw-600 text-3">Lieu</div>
+                <div className="fs-sm">{selected.lieu}</div>
               </div>
-              <div className="fs-xs text-2" style={{ marginBottom: 12 }}>
-                Connectez Google Agenda pour qu'il apparaisse automatiquement dans votre calendrier.
+            )}
+            {selected.assignee && (
+              <div className="col gap-1">
+                <div className="fs-xs uppercase fw-600 text-3">Participant</div>
+                <div className="fs-sm">{selected.assignee}</div>
               </div>
-              <button className="btn btn-sm">
-                <RefreshCw /> <span>Synchroniser maintenant</span>
-              </button>
-            </div>
+            )}
           </div>
         )}
       </Modal>
 
-      <Modal
-        open={syncOpen}
-        onClose={() => setSyncOpen(false)}
-        title="Connecter Google Agenda"
-        maxWidth={460}
-        footer={
-          <>
-            <button className="btn btn-ghost" onClick={() => setSyncOpen(false)}>Plus tard</button>
-            <button className="btn btn-primary">
-              <span>Autoriser l'accès</span>
-            </button>
-          </>
-        }
-      >
-        <div className="col gap-3">
-          <div className="fs-sm">
-            La synchronisation envoie les tâches et RDV vers votre calendrier Google,
-            et récupère les événements existants.
+      <AppointmentForm
+        open={!!editing}
+        initial={editing}
+        onClose={() => setEditing(null)}
+        onSave={saveAppt}
+      />
+    </PageMotion>
+  );
+}
+
+/* ─── Appointment form ─── */
+function AppointmentForm({ open, initial, onClose, onSave }: {
+  open: boolean;
+  initial: Appointment | null;
+  onClose: () => void;
+  onSave: (a: Appointment) => void;
+}) {
+  const [a, setA] = useState<Appointment>(initial || emptyAppointment());
+
+  useEffect(() => { if (initial) setA(initial); }, [initial]);
+
+  const valid = a.titre.trim().length > 0 && a.date && a.heure;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={a.id ? 'Modifier le RDV' : 'Nouveau RDV'}
+      maxWidth={520}
+      footer={
+        <>
+          <button className="btn btn-ghost" onClick={onClose}>Annuler</button>
+          <button className="btn btn-primary" disabled={!valid} onClick={() => onSave(a)}>
+            {a.id ? 'Enregistrer' : 'Créer le RDV'}
+          </button>
+        </>
+      }
+    >
+      <div className="col gap-4">
+        <div className="field">
+          <label className="field-label">Titre <span className="req">*</span></label>
+          <input className="input" autoFocus value={a.titre} onChange={(e) => setA({ ...a, titre: e.target.value })} placeholder="Avec qui, à quel sujet…" />
+        </div>
+        <div className="field-row">
+          <div className="field">
+            <label className="field-label">Date <span className="req">*</span></label>
+            <input className="input" type="date" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} />
           </div>
-          <div className="card card-pad" style={{ background: 'var(--bg-elev)' }}>
-            <div className="fs-xs uppercase fw-600 text-3" style={{ marginBottom: 8 }}>Permissions demandées</div>
-            <ul className="col gap-2" style={{ paddingLeft: 16, fontSize: 13, color: 'var(--text-2)' }}>
-              <li>Lire les événements de votre agenda principal</li>
-              <li>Créer / modifier des événements</li>
-              <li>Aucun accès aux mails ni aux contacts</li>
-            </ul>
+          <div className="field">
+            <label className="field-label">Heure <span className="req">*</span></label>
+            <input className="input" type="time" value={a.heure} onChange={(e) => setA({ ...a, heure: e.target.value })} />
           </div>
         </div>
-      </Modal>
-    </PageMotion>
+        <div className="field">
+          <label className="field-label">Lieu</label>
+          <input className="input" value={a.lieu} onChange={(e) => setA({ ...a, lieu: e.target.value })} placeholder="Bangkok, Zoom, Paris…" />
+        </div>
+        <div className="field">
+          <label className="field-label">Participant (Solaire)</label>
+          <select className="select" value={a.assignee || ''} onChange={(e) => setA({ ...a, assignee: e.target.value })}>
+            <option value="">— Aucun —</option>
+            {Object.keys(LOGINS).map((email) => (
+              <option key={email} value={email}>{LOGINS[email].name}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

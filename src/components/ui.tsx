@@ -36,37 +36,18 @@ export function SunMark({ size = 32 }: { size?: number }) {
   );
 }
 
-/** Full brand lockup — SOLAIRE wordmark + sun + FRENCH SUN CARE */
+/** Full brand lockup — uses /solaire-logo.svg (or .png) from public/.
+    Replace the file in public/solaire-logo.svg by your actual brand asset.
+    On dark theme, monochrome logos are auto-inverted via CSS filter. */
 export function LogoLockup({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
-  const fontSize = size === 'lg' ? 38 : size === 'sm' ? 18 : 24;
-  const sunSize  = size === 'lg' ? 52 : size === 'sm' ? 24 : 34;
-  const subSize  = size === 'lg' ? 13 : size === 'sm' ? 9 : 11;
+  const height = size === 'lg' ? 96 : size === 'sm' ? 38 : 64;
   return (
-    <div className="logo-lockup" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: size === 'lg' ? 14 : 8 }}>
-        <span
-          style={{
-            fontFamily: 'var(--font-display)',
-            fontSize,
-            letterSpacing: '0.18em',
-            color: 'var(--text-1)',
-            lineHeight: 1,
-          }}
-        >SOLAIRE</span>
-        <span style={{ color: 'var(--text-1)', display: 'inline-flex' }}>
-          <SunMark size={sunSize} />
-        </span>
-      </div>
-      <span
-        style={{
-          fontSize: subSize,
-          letterSpacing: '0.32em',
-          color: 'var(--text-2)',
-          textTransform: 'uppercase',
-          marginTop: 2,
-        }}
-      >French Sun Care</span>
-    </div>
+    <img
+      className="brand-logo"
+      src="/solaire-logo.svg"
+      alt="Solaire — French Sun Care"
+      style={{ height, width: 'auto', maxWidth: '100%' }}
+    />
   );
 }
 

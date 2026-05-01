@@ -4,7 +4,7 @@ import { Modal, Tag, PageMotion, Avatar } from '../components/ui';
 import { ViewToggle, type ViewMode } from '../components/ViewToggle';
 import { Search as SearchIcon, MapPin, Globe, FileText } from '../icons';
 import { fmtDate } from '../lib/format';
-import { loadCandidates, saveCandidates } from '../lib/data';
+import { fetchCandidates, upsertCandidate, deleteCandidate } from '../lib/db';
 import type { Candidate, CandidateStage } from '../lib/types';
 
 const STAGES: { key: CandidateStage; label: string }[] = [
@@ -17,13 +17,19 @@ const STAGES: { key: CandidateStage; label: string }[] = [
 
 
 export default function Recruitment() {
-  const [list, setList] = useState<Candidate[]>(() => loadCandidates());
+  const [list, setList] = useState<Candidate[]>([]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Candidate | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>('kanban');
 
-  useEffect(() => { saveCandidates(list); }, [list]);
+  useEffect(() => {
+    let alive = true;
+    fetchCandidates()
+      .then((rows) => { if (alive) setList(rows); })
+      .catch((e) => console.error(e));
+    return () => { alive = false; };
+  }, []);
 
   const initials = (n: string) => n.split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase();
   const filtered = useMemo(() => {
@@ -48,9 +54,21 @@ export default function Recruitment() {
     return m;
   }, [list, search]);
 
-  const move = (id: string, stage: CandidateStage) => {
-    setList(list.map((c) => (c.id === id ? { ...c, stage } : c)));
-    setSelected((s) => (s && s.id === id ? { ...s, stage } : s));
+  const move = async (id: string, stage: CandidateStage) => {
+    const c = list.find((x) => x.id === id);
+    if (!c) return;
+    const next: Candidate = { ...c, stage };
+    setList((prev) => prev.map((x) => (x.id === id ? next : x)));
+    setSelected((s) => (s && s.id === id ? next : s));
+    try { await upsertCandidate(next); } catch (e) { console.error(e); }
+  };
+
+  const removeCandidate = async (id: string) => {
+    try {
+      await deleteCandidate(id);
+      setList((prev) => prev.filter((c) => c.id !== id));
+      setSelected(null);
+    } catch (e) { console.error(e); }
   };
 
   return (
@@ -183,9 +201,15 @@ export default function Recruitment() {
         maxWidth={560}
         footer={
           <>
+            <button
+              className="btn btn-danger btn-sm"
+              onClick={() => selected && removeCandidate(selected.id)}
+              title="Supprimer le candidat"
+            >Supprimer</button>
+            <div className="grow" />
             <select
               className="select"
-              style={{ width: 200 }}
+              style={{ width: 180 }}
               value={selected?.stage || 'nouveau'}
               onChange={(e) => selected && move(selected.id, e.target.value as CandidateStage)}
             >

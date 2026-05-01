@@ -121,6 +121,11 @@ body {
 }
 img, svg, video { display: block; max-width: 100%; }
 
+/* Brand logo: invert on dark theme so monochrome logo is visible.
+   On light theme, leave natural colors. */
+.brand-logo { filter: invert(1) brightness(1.05); }
+:root.light .brand-logo { filter: none; }
+
 /* Default icon size — overridden by container-specific rules */
 svg.icon { width: 16px; height: 16px; flex-shrink: 0; }
 button, input, select, textarea {

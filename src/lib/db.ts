@@ -112,6 +112,79 @@ export async function deleteTask(id: string): Promise<void> {
   }
 }
 
+/* ════════════════════ CANDIDATES ════════════════════ */
+import type { Candidate } from './types';
+import { loadCandidates as lsLoadCandidates, saveCandidates as lsSaveCandidates } from './data';
+
+export async function fetchCandidates(): Promise<Candidate[]> {
+  if (await isSupabaseReady()) {
+    try {
+      const rows = await sbSelect<any>('candidates', `order=created_at.desc`);
+      return rows.map(rowToCandidate);
+    } catch (e) { console.warn('[db] fetchCandidates fallback:', e); }
+  }
+  return lsLoadCandidates();
+}
+
+export async function upsertCandidate(c: Candidate): Promise<Candidate> {
+  const row: any = {
+    name: c.name,
+    email: c.email,
+    whatsapp: c.whatsapp || null,
+    source: c.source || null,
+    zones: c.zones && c.zones.length > 0 ? c.zones : null,
+    reseau: c.reseau || null,
+    dispo: c.dispo || null,
+    commission: c.commission || null,
+    message: c.message || null,
+    cv_name: c.fileName || null,
+    stage: c.stage,
+  };
+  if (await isSupabaseReady()) {
+    try {
+      const isExisting = isUuid(c.id);
+      const result = isExisting
+        ? await sbUpdate<any>('candidates', `id=eq.${c.id}`, row)
+        : await sbInsert<any>('candidates', row);
+      if (!result?.length) throw new Error('No row');
+      return rowToCandidate(result[0]);
+    } catch (e) { console.warn('[db] upsertCandidate fallback:', e); }
+  }
+  // localStorage fallback
+  const list = lsLoadCandidates();
+  const id = c.id || 'k' + Date.now();
+  const next = { ...c, id };
+  const updated = c.id ? list.map((x) => (x.id === c.id ? next : x)) : [next, ...list];
+  lsSaveCandidates(updated);
+  return next;
+}
+
+export async function deleteCandidate(id: string): Promise<void> {
+  if (await isSupabaseReady()) {
+    try { await sbDelete('candidates', `id=eq.${id}`); return; } catch (e) { console.warn(e); }
+  }
+  const list = lsLoadCandidates();
+  lsSaveCandidates(list.filter((c) => c.id !== id));
+}
+
+function rowToCandidate(r: any): Candidate {
+  return {
+    id: r.id,
+    name: r.name || '',
+    email: r.email || '',
+    whatsapp: r.whatsapp || '',
+    source: r.source || '',
+    zones: r.zones || [],
+    reseau: r.reseau || '',
+    dispo: r.dispo || '',
+    commission: r.commission || '',
+    message: r.message || '',
+    fileName: r.cv_name || undefined,
+    stage: r.stage || 'nouveau',
+    createdAt: (r.created_at || '').slice(0, 10),
+  };
+}
+
 function rowToTask(r: any): Task {
   return {
     id: r.id,
